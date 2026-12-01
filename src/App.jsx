@@ -6,21 +6,41 @@ import Pipeline from "./components/Pipeline.jsx";
 import FinalReport from "./components/FinalReport.jsx";
 import "./styles.css";
 
+function loadRecentTopics() {
+  try {
+    const stored = JSON.parse(localStorage.getItem("pipeline-history") || "[]");
+    if (!Array.isArray(stored)) return [];
+    return stored
+      .filter((item) => typeof item?.topic === "string" && item.topic.trim())
+      .map(({ id, topic: savedTopic, createdAt }) => ({
+        id: String(id || `${Date.now()}-${savedTopic}`),
+        topic: savedTopic,
+        createdAt: typeof createdAt === "string" ? createdAt : new Date().toISOString()
+      }))
+      .slice(0, 8);
+  } catch {
+    return [];
+  }
+}
+
+function formatSources(sources) {
+  if (!sources.length) return "No grounded web sources were returned.";
+  return sources
+    .map((source, index) => `[${index + 1}] ${source.title} (${source.url})`)
+    .join("\n");
+}
+
 export default function App() {
   const [topic, setTopic] = useState("");
   const [current, setCurrent] = useState(null);
   const [finalReport, setFinalReport] = useState("");
+  const [finalSources, setFinalSources] = useState([]);
+  const [finalSearchSuggestions, setFinalSearchSuggestions] = useState("");
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
   const [elapsed, setElapsed] = useState(0);
   const [theme, setTheme] = useState(() => localStorage.getItem("pipeline-theme") || "dark");
-  const [history, setHistory] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem("pipeline-history") || "[]");
-    } catch {
-      return [];
-    }
-  });
+  const [history, setHistory] = useState(loadRecentTopics);
   const [states, setStates] = useState(
     AGENTS.reduce((acc, agent) => ({
       ...acc,
@@ -31,6 +51,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem("pipeline-theme", theme);
   }, [theme]);
+
+  useEffect(() => {
+    localStorage.setItem("pipeline-history", JSON.stringify(history));
+  }, [history]);
 
   useEffect(() => {
     if (!running) return undefined;
@@ -53,6 +77,8 @@ export default function App() {
     setElapsed(0);
     setError("");
     setFinalReport("");
+    setFinalSources([]);
+    setFinalSearchSuggestions("");
     setTopic(trimmedTopic);
     setStates(
       AGENTS.reduce((acc, agent) => ({
@@ -64,35 +90,68 @@ export default function App() {
     try {
       setCurrent("researcher");
       update("researcher", { status: "running", startedAt: Date.now() });
-      const research = await callAgent(AGENTS[0], trimmedTopic);
-      update("researcher", { status: "done", output: research });
+      const research = await callAgent(AGENTS[0], trimmedTopic, {
+        groundWithGoogleSearch: true
+      });
+      const sourceContext = formatSources(research.sources);
+      update("researcher", {
+        status: "done",
+        output: research.text,
+        sources: research.sources,
+        searchQueries: research.searchQueries,
+        searchSuggestions: research.searchSuggestions
+      });
 
       setCurrent("analyst");
       update("analyst", { status: "running", startedAt: Date.now() });
-      const analysis = await callAgent(AGENTS[1], research);
-      update("analyst", { status: "done", output: analysis });
+      const analysis = await callAgent(
+        AGENTS[1],
+        `Research topic: ${trimmedTopic}\n\nResearch brief:\n${research.text}\n\nAvailable source references:\n${sourceContext}`
+      );
+      update("analyst", { status: "done", output: analysis.text });
 
       setCurrent("writer");
-      update("writer", { status: "running", startedAt: Date.now() });
-      const report = await callAgent(AGENTS[2], analysis);
-      update("writer", { status: "done", output: report });
+      update("writer", { status: "running", phase: "Drafting report", startedAt: Date.now() });
+      const writerContext = [
+        `Research topic: ${trimmedTopic}`,
+        `Research brief:\n${research.text}`,
+        `Analysis:\n${analysis.text}`,
+        `Available source references:\n${sourceContext}`
+      ].join("\n\n");
+      const draft = await callAgent(AGENTS[2], writerContext);
+      update("writer", { status: "done", output: draft.text });
 
       setCurrent("critic");
       update("critic", { status: "running", startedAt: Date.now() });
-      const review = await callAgent(AGENTS[3], report);
-      update("critic", { status: "done", output: review });
+      const review = await callAgent(
+        AGENTS[3],
+        `${writerContext}\n\nDraft to review:\n${draft.text}`
+      );
+      update("critic", { status: "done", output: review.text });
 
-      setFinalReport(report);
+      setCurrent("writer");
+      update("writer", {
+        status: "running",
+        phase: "Revising from critic feedback",
+        startedAt: Date.now()
+      });
+      const final = await callAgent(
+        AGENTS[2],
+        `${writerContext}\n\nDraft report:\n${draft.text}\n\nCritic feedback:\n${review.text}\n\nRevise the draft using this feedback and return the final report.`
+      );
+      update("writer", { status: "done", phase: "Final report", output: final.text });
+
+      setFinalReport(final.text);
+      setFinalSources(research.sources);
+      setFinalSearchSuggestions(research.searchSuggestions);
       setCurrent(null);
 
       setHistory((previous) => {
         const next = [{
           id: `${Date.now()}`,
           topic: trimmedTopic,
-          report,
           createdAt: new Date().toISOString()
         }, ...previous].slice(0, 8);
-        localStorage.setItem("pipeline-history", JSON.stringify(next));
         return next;
       });
     } catch (caughtError) {
@@ -142,7 +201,7 @@ export default function App() {
           <div className="composer-heading">
             <span className="eyebrow">AI RESEARCH WORKFLOW</span>
             <h1>Turn a topic into a finished report</h1>
-            <p>Four specialized agents research, synthesize, write, and review your request.</p>
+            <p>Grounded web research, expert synthesis, and a critic-guided revision in one workflow.</p>
           </div>
 
           <form
@@ -215,7 +274,13 @@ export default function App() {
         <FinalReport
           report={finalReport}
           topic={topic}
-          onClear={() => setFinalReport("")}
+          sources={finalSources}
+          searchSuggestions={finalSearchSuggestions}
+          onClear={() => {
+            setFinalReport("");
+            setFinalSources([]);
+            setFinalSearchSuggestions("");
+          }}
           onRerun={() => runPipeline(topic)}
           running={running}
         />
@@ -225,7 +290,7 @@ export default function App() {
             <div className="section-heading">
               <div>
                 <span className="eyebrow">RECENT RUNS</span>
-                <h2>Run history</h2>
+                <h2>Recent topics</h2>
               </div>
               <button
                 type="button"
@@ -246,19 +311,24 @@ export default function App() {
                   key={item.id}
                   onClick={() => {
                     setTopic(item.topic);
-                    setFinalReport(item.report);
+                    setFinalReport("");
+                    setFinalSources([]);
+                    setFinalSearchSuggestions("");
                   }}
                 >
                   <span>{item.topic}</span>
                   <time>
-                    {new Date(item.createdAt).toLocaleTimeString([], {
-                      hour: "2-digit",
-                      minute: "2-digit"
-                    })}
+                    {Number.isNaN(Date.parse(item.createdAt))
+                      ? ""
+                      : new Date(item.createdAt).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit"
+                      })}
                   </time>
                 </button>
               ))}
             </div>
+            <p className="history-note">Only topics are saved locally; generated reports and source links are not persisted.</p>
           </section>
         )}
       </main>

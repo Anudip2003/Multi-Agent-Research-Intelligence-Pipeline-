@@ -1,4 +1,4 @@
-export async function callAgent(agent, userMessage) {
+export async function callAgent(agent, userMessage, { groundWithGoogleSearch = false } = {}) {
   const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:5000";
   const res = await fetch(`${apiUrl}/api/anthropic`, {
     method: "POST",
@@ -6,7 +6,6 @@ export async function callAgent(agent, userMessage) {
       "Content-Type": "application/json"
     },
     body: JSON.stringify({
-      model: "openai/gpt-3.5-turbo",
       messages: [
         {
           role: "system",
@@ -16,7 +15,8 @@ export async function callAgent(agent, userMessage) {
           role: "user",
           content: userMessage
         }
-      ]
+      ],
+      groundWithGoogleSearch
     })
   });
 
@@ -36,5 +36,15 @@ export async function callAgent(agent, userMessage) {
     throw new Error("The AI service returned an empty response.");
   }
 
-  return text;
+  const sources = Array.isArray(data.sources) ? data.sources : [];
+  if (groundWithGoogleSearch && sources.length === 0) {
+    throw new Error("Gemini did not return grounded web sources. Try a more specific research topic.");
+  }
+
+  return {
+    text,
+    sources,
+    searchQueries: Array.isArray(data.searchQueries) ? data.searchQueries : [],
+    searchSuggestions: typeof data.searchSuggestions === "string" ? data.searchSuggestions : ""
+  };
 }

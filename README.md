@@ -6,12 +6,13 @@ Multi-Agent Research Studio is a web app that turns a topic into a structured re
 
 Enter a topic or choose a suggested prompt. The app runs these agents in order:
 
-1. **Researcher** — creates initial research notes for the topic.
-2. **Analyst** — analyzes and synthesizes those notes.
-3. **Writer** — turns the analysis into a report.
-4. **Critic** — reviews the report and displays its feedback.
+1. **Researcher** — searches the web with Gemini's Google Search grounding and gathers evidence.
+2. **Analyst** — analyzes and synthesizes the research and its source list.
+3. **Writer** — creates a first report draft with numbered source references.
+4. **Critic** — reviews factual support, citations, completeness, and clarity.
+5. **Writer (revision)** — revises the draft using the Critic's actionable feedback.
 
-The report displayed at the end is the Writer's output. The Critic's review is shown separately in its agent card; it does not currently rewrite or approve the report.
+The final report is the revised Writer output. The Critic's review is also shown separately in its agent card.
 
 Other interface features include:
 
@@ -19,14 +20,14 @@ Other interface features include:
 - Expandable agent output cards and loading indicators.
 - Dark and light themes.
 - Copy and download actions for the report.
-- Up to eight recent runs saved in the browser's local storage.
+- Up to eight recent topics saved in the browser's local storage; generated results and source links are not persisted.
 - Responsive layouts for smaller screens.
 
 ## Technology
 
 - React 19 and Vite 8
 - Express 5
-- Google Gemini API (`gemini-2.5-flash`)
+- Google Gemini API (`gemini-3.5-flash-lite`) with Google Search grounding
 - ESLint
 
 ## Requirements
@@ -34,6 +35,7 @@ Other interface features include:
 - Node.js 20.19+ or 22.12+ (required by Vite 8)
 - npm
 - A Google Gemini API key
+- Gemini API access with Google Search grounding enabled; grounding may require a billing-enabled project and may incur charges.
 
 ## Getting started
 
@@ -105,7 +107,9 @@ Run `npm start` from `backend/` to start the API server.
 | `GET` | `/api/health` | Returns whether the server is running and whether `GEMINI_API_KEY` is configured. |
 | `POST` | `/api/anthropic` | Sends the supplied agent messages to Gemini and returns generated text. |
 
-The `/api/anthropic` path is a legacy name; it currently calls the Gemini API. The request expects a non-empty `messages` array containing text content. The frontend calls this endpoint once for each agent.
+The `/api/anthropic` path is a legacy name; it currently calls the Gemini API. The request expects a non-empty `messages` array containing text content. Set `groundWithGoogleSearch: true` to enable grounding; the Researcher uses this option. Grounded responses include source links and Google Search suggestions when returned by Gemini.
+
+The Gemini API key stays on the backend. Search-grounded research and the Writer's revision pass make multiple API calls per run; usage is subject to Google's current model and Search grounding pricing.
 
 ## Project structure
 
@@ -117,7 +121,7 @@ The `/api/anthropic` path is a legacy name; it currently calls the Gemini API. T
 ├── public/                   # Static public assets
 └── src/
     ├── components/           # Pipeline, agent cards, and report UI
-    ├── data/agents.js        # Agent definitions and prompts
+    ├── data/agents.js        # Agent definitions and task instructions
     ├── utils/                # API client and Markdown rendering
     ├── App.jsx               # App state and agent workflow
     └── styles.css            # Application styles
@@ -125,10 +129,10 @@ The `/api/anthropic` path is a legacy name; it currently calls the Gemini API. T
 
 ## Notes and limitations
 
-- Agent calls run sequentially, so a run requires four successful Gemini responses.
+- Agent calls run sequentially: Researcher, Analyst, Writer draft, Critic, and Writer revision. A complete run requires five successful Gemini responses.
 - Recent runs and the theme are stored in the current browser's local storage; they are not synchronized between devices.
-- The app does not currently connect to a web-search provider. Treat generated research as AI-generated content, verify important claims independently, and add trusted sources when accuracy matters.
-- The final report is the Writer's response. Critic feedback is available in the Critic card but is not automatically incorporated into the report.
+- The Researcher uses Gemini's Google Search grounding and displays returned sources and Search suggestions. Grounding does not guarantee that every claim is correct; verify important claims independently.
+- Agent prompts are defined in `src/data/agents.js` and can be adapted to a different research domain or report style.
 
 ## Troubleshooting
 

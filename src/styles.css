@@ -522,6 +522,49 @@ button {
   line-height: 1.72;
 }
 
+.agent-sources,
+.report-sources {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.agent-sources strong,
+.report-sources h3 {
+  color: var(--text);
+  font-size: 12px;
+}
+
+.report-sources h3 {
+  margin: 0 0 8px;
+}
+
+.agent-sources ol,
+.report-sources ol {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding-left: 22px;
+}
+
+.agent-sources a,
+.report-sources a {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.search-suggestions {
+  display: block;
+  width: 100%;
+  min-height: 72px;
+  margin-top: 14px;
+  border: 0;
+  border-radius: 6px;
+  background: #fff;
+}
+
 .skeleton-body {
   display: grid;
   gap: 8px;
@@ -666,6 +709,12 @@ button {
 
 .history-item time {
   flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.history-note {
+  margin: 10px 0 0;
   color: var(--muted);
   font-size: 10px;
 }
